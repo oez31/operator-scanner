@@ -37,7 +37,7 @@ The **Operator Terminal** is built for biological optimization by identifying hi
 *   **Hardware Sensor:** Integrated barcode scanner (`html5-qrcode`) with a zuschaltbar flashlight (camera flash) toggle for capturing EAN/UPC codes.
 *   **Offline OCR (Tesseract.js):** Client-side optical character recognition to digitize printed ingredient lists via photo upload or camera snap directly in the browser.
 *   **Web Search Cascade (Zero-Config):** If a product is not listed in the primary databases, the app initiates an automated web search via a CORS proxy cascade (`allorigins.win` with automatic fallback to `corsproxy.io`) to extract ingredients.
-*   **Google Custom Search (CSE):** Optional configuration of the official Google Search API via JSONP. This is resilient for static hosting, but the API key is necessarily used in the browser request.
+*   **Web search without Google CSE:** The browser uses DuckDuckGo via the existing two proxies without a search key. Each proxy is time-limited. If neither gives usable snippets, the app offers label OCR or manual entry instead of asking the AI to guess ingredients from a name. Old Google search settings are ignored and can be removed from Settings. The Gemini AI provider is separate and unchanged.
 
 ### 3. Global AI Translation Pipeline
 *   **Automatic Language Detection:** Identifies foreign ingredients (e.g. Turkish, English, or French on vacation) and translates both the product name and the ingredient list fully into German before evaluation.
@@ -106,7 +106,7 @@ The **Operator Terminal** is built for biological optimization by identifying hi
 *   **Two-mode Operator Chat:** Archive and General modes keep separate histories, use the same local rule basis and provide bounded local answers when no provider key is configured.
 *   **Transparent product detail:** V16 quick facts, provisional evidence status, score contributions, packaging and original/evaluated text are presented as distinct sections.
 *   **Gemini JSON resilience:** Model responses are parsed through a stronger JSON recovery path, and parse failures no longer block the interface with system alerts.
-*   **Search-before-AI guarantee:** Vision and manual KI extraction keep the web-search pipeline first: Google CSE when configured, DuckDuckGo fallback otherwise, then AI analysis.
+*   **Search-before-AI guarantee:** Vision and manual KI extraction keep the web-search pipeline first: DuckDuckGo before AI analysis. Label-based extraction can still rely on the image when web evidence is missing.
 *   **Security pass:** Dynamic render paths and external URLs received additional escaping and URL sanitation.
 
 ### 11. Gemini Resilience
@@ -148,7 +148,7 @@ Current native foundation:
 * Incomplete database entries stay tied to their original barcode and product. A Web+AI supplement action can add missing ingredient, material and packaging information while preserving the original primary-database text for provenance; incomplete barcode scans use this automatically when AI is configured.
 * Product images share a memory/disk cache and off-main-thread downsampling across Search, Archive and Details. The Archive lazily backfills a small, rate-limited batch of missing database thumbnails instead of refetching every visible row.
 * When databases and completed web/AI research still provide no reliable product image, Product Details offers a local camera follow-up and a one-time reminder that can be suppressed per product. The captured photo uses the existing bounded JPEG/data-URL compression and does not trigger another search or consume AI tokens.
-* If both databases miss, Search offers three explicit continuations instead of silently guessing: web + AI analysis, guided product photos or ordered manual entry. Google CSE is preferred when configured and DuckDuckGo is the zero-configuration fallback.
+* If both databases miss, Search offers three explicit continuations instead of silently guessing: web + AI analysis, guided product photos or ordered manual entry. The browser uses DuckDuckGo without a key; this does not guarantee web coverage.
 * Custom toxin management whose rules participate in new local analyses and remain compatible with web archive import/export.
 * Transparent preservation of the original OCR/input text when optional AI translation or cleanup changes the evaluated text.
 * Native archive metrics, lazy database thumbnails, category counts, search, sorting, clearing, comparison and local-first archive chat with clickable AI source chips.
@@ -226,7 +226,7 @@ node test_rules.js
 ## 🔒 Security and Privacy
 *   **No Backend Servers:** History, custom toxins, and preferences are stored locally within the browser (`localStorage` and `sessionStorage`).
 *   **API Keys:** If "Remember keys" is disabled, keys are kept only for the current tab/session. If persistent key storage is enabled, keys are encrypted in the browser with WebCrypto AES-GCM and a PBKDF2-derived key from your Master-Passphrase. This is safer than plaintext storage, but it is not equivalent to a backend secret store because a static web app must still use API keys in browser requests.
-*   **External Requests:** Gemini, DeepSeek, Google CSE, OpenFoodFacts, OpenBeautyFacts, Overpass, and optional CORS proxy requests receive the data required for the selected operation. Google CSE uses JSONP, so the Google key is part of the browser request URL. Proxy fallback providers can see the product/search query routed through them. The map sends approximate latitude/longitude only after the user taps the location action.
+*   **External Requests:** Gemini, DeepSeek, OpenFoodFacts, OpenBeautyFacts, Overpass, DuckDuckGo and CORS proxies receive the data required for the selected browser operation. DuckDuckGo and the proxy providers can see the product/search query routed through them. This browser change does not modify the separate iOS/Worker setup described above. The map sends approximate latitude/longitude only after the user taps the location action.
 *   **No Repository Uploads:** The app does not upload your keys, archive, custom toxins, or preferences to GitHub.
 
 ---

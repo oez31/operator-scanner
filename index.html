@@ -443,13 +443,9 @@
             </div>
             
             <hr style="border:0; border-top:1px solid var(--border-color); margin:15px 0;">
-            <div class="sec-title">Google Custom Search (CSE)</div>
-            <input type="password" id="googleSearchApiKey" class="std-input" placeholder="Google Search Key..." style="margin-bottom:8px;" autocomplete="off">
-            <input type="text" id="googleSearchCx" class="std-input" placeholder="Google Search CX ID..." style="margin-bottom:8px;" autocomplete="off">
-            <button class="gemini-btn" id="saveGoogleSearchKeyBtn" style="background:#222; color:#fff; border:1px solid var(--border-color);">Google Search Aktivieren</button>
-            <button class="key-clear-btn" id="clearGoogleSearchKeyBtn" style="margin-left:5px;">Key Löschen</button>
-            <div id="keyWarningGoogle" class="key-warning">Google CSE Key aktiv. Er wurde nicht dauerhaft im Browser gespeichert.</div>
-            <p style="font-size:10px; color:var(--text-muted); margin-top:5px; line-height:1.3;">Offizielle Google-Suche direkt im Browser. Optional (ohne Key wird DuckDuckGo über einen CORS-Proxy als Fallback genutzt).</p>
+            <div class="sec-title">Websuche (DuckDuckGo)</div>
+            <p style="font-size:10px; color:var(--text-muted); margin-top:5px; line-height:1.3;">Kein Suchschlüssel nötig. Suchbegriffe werden über externe Dienste an DuckDuckGo gesendet. Ohne verwertbare Treffer bitte das Etikett verwenden. Gemini und DeepSeek sind getrennt konfiguriert.</p>
+            <button type="button" class="key-clear-btn" id="clearGoogleSearchKeyBtn" hidden>Alte Google-Suchdaten löschen</button>
 
             <hr style="border:0; border-top:1px solid var(--border-color); margin:15px 0;">
             <div class="sec-title">Gemini API Key</div>

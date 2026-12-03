@@ -562,12 +562,14 @@ function loadFromArchive(barcode) {
     }
 }
 
-function renderFallbackUI(barcode, productName = "", searchTerm = "") {
+function renderFallbackUI(barcode, productName = "", searchTerm = "", notice = "") {
     document.getElementById('result-content').innerHTML = `
         <div class="res-card">
             <div class="status-bar st-alert">Primär-Datenbanken isoliert.</div>
             <div class="res-body" style="display:flex; flex-direction:column; gap:12px;">
                 <p style="font-size:13px; color:var(--text-muted); margin-top:0;">Objekt nicht erfasst. Befehl wählen:</p>
+                ${notice ? `<p role="status">${escapeHTML(notice)}</p>
+                    <button class="action-btn" onclick="openManualAnalysis(${jsArg(productName || searchTerm)})">Zutaten manuell eingeben</button>` : ''}
                 <button class="action-btn ocr-btn" onclick="document.getElementById('ocrInputText').click()">📸 1. Offline Text-Scan (OCR)</button>
                 <div style="width:100%; text-align:center; color:#555; font-size:11px; margin:5px 0;">-- OVERRIDE VIA KI ENGINE --</div>
                 <button class="gemini-btn" onclick="triggerKIExtraktion(${jsArg(barcode)}, ${jsArg(searchTerm)})">🌐 2. Web-Suche & KI-Analyse</button>
@@ -584,6 +586,14 @@ function renderFallbackUI(barcode, productName = "", searchTerm = "") {
 }
 
 // ─── FEATURE: Schnellbewertung Offline ───
+function openManualAnalysis(productName) {
+    openView('search');
+    const ingredientsInput = document.getElementById('quickScanInput');
+    ingredientsInput.closest('details').open = true;
+    document.getElementById('quickScanName').value = productName;
+    ingredientsInput.focus();
+}
+
 function executeQuickScan() {
     let ingredients = document.getElementById('quickScanInput').value.trim();
     if (!ingredients) { alert('Zutaten- oder Materialliste eingeben.'); return; }
@@ -1781,7 +1791,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }));
     document.getElementById('saveApiKeyBtn').addEventListener('click', saveApiKey);
     document.getElementById('saveDeepSeekKeyBtn').addEventListener('click', saveDeepSeekKey);
-    document.getElementById('saveGoogleSearchKeyBtn').addEventListener('click', saveGoogleSearchKey);
     document.getElementById('clearGeminiKeyBtn').addEventListener('click', clearGeminiKey);
     document.getElementById('clearDeepSeekKeyBtn').addEventListener('click', clearDeepSeekKey);
     document.getElementById('clearGoogleSearchKeyBtn').addEventListener('click', clearGoogleSearchKey);
@@ -1885,8 +1894,6 @@ document.addEventListener('DOMContentLoaded', () => {
                     // Verschlüssele aktuell geladene Schlüssel, bevor das Persistenz-Flag gesetzt wird.
                     if (runtimeGeminiKey) localStorage.setItem('op_gemini_key_enc', await encryptWithPin(runtimeGeminiKey, pin));
                     if (runtimeDeepSeekKey) localStorage.setItem('op_deepseek_key_enc', await encryptWithPin(runtimeDeepSeekKey, pin));
-                    if (runtimeGoogleSearchKey) localStorage.setItem('op_google_key_enc', await encryptWithPin(runtimeGoogleSearchKey, pin));
-                    if (runtimeGoogleSearchCx) localStorage.setItem('op_google_cx_enc', await encryptWithPin(runtimeGoogleSearchCx, pin));
 
                     runtimePin = pin;
                     localStorage.setItem('op_keys_are_encrypted', '1');
@@ -2034,23 +2041,21 @@ function checkPinStorage() {
     if (localStorage.getItem('op_keys_are_encrypted') === '1') {
         let geminiSession = sessionStorage.getItem('op_gemini_key_session');
         let deepseekSession = sessionStorage.getItem('op_deepseek_key_session');
-        let googleSession = sessionStorage.getItem('op_google_key_session');
         
-        if (geminiSession || deepseekSession || googleSession) {
+        if (geminiSession || deepseekSession) {
             runtimeGeminiKey = geminiSession || "";
             runtimeDeepSeekKey = deepseekSession || "";
-            runtimeGoogleSearchKey = googleSession || "";
-            runtimeGoogleSearchCx = localStorage.getItem('op_google_cx') || "";
             updateCoreStatusBadge();
             loadSettings();
             return;
         }
         
+        if (!['op_gemini_key_enc', 'op_deepseek_key_enc'].some(key => localStorage.getItem(key))) return;
         showPinModal('unlock').then(async pin => {
-            let keysFound = ['op_gemini_key_enc', 'op_deepseek_key_enc', 'op_google_key_enc', 'op_google_cx_enc'].some(k => localStorage.getItem(k));
+            let keysFound = ['op_gemini_key_enc', 'op_deepseek_key_enc'].some(k => localStorage.getItem(k));
             let isCorrect = false;
             if (keysFound) {
-                let testKey = ['op_gemini_key_enc', 'op_deepseek_key_enc', 'op_google_key_enc', 'op_google_cx_enc'].find(k => localStorage.getItem(k));
+                let testKey = ['op_gemini_key_enc', 'op_deepseek_key_enc'].find(k => localStorage.getItem(k));
                 let testDecrypted = await decryptWithPin(localStorage.getItem(testKey), pin);
                 if (testDecrypted !== null) {
                     isCorrect = true;
@@ -2063,13 +2068,9 @@ function checkPinStorage() {
                 runtimePin = pin;
                 runtimeGeminiKey = await decryptWithPin(localStorage.getItem('op_gemini_key_enc'), pin) || "";
                 runtimeDeepSeekKey = await decryptWithPin(localStorage.getItem('op_deepseek_key_enc'), pin) || "";
-                runtimeGoogleSearchKey = await decryptWithPin(localStorage.getItem('op_google_key_enc'), pin) || "";
-                runtimeGoogleSearchCx = await decryptWithPin(localStorage.getItem('op_google_cx_enc'), pin) || "";
                 
                 sessionStorage.setItem('op_gemini_key_session', runtimeGeminiKey);
                 sessionStorage.setItem('op_deepseek_key_session', runtimeDeepSeekKey);
-                sessionStorage.setItem('op_google_key_session', runtimeGoogleSearchKey);
-                localStorage.setItem('op_google_cx', runtimeGoogleSearchCx);
                 
                 updateCoreStatusBadge();
                 loadSettings();

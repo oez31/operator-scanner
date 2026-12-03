@@ -25,6 +25,7 @@ const context = {
     console,
     setTimeout,
     clearTimeout,
+    AbortController,
     Promise,
     JSON,
     Math,
@@ -86,25 +87,79 @@ vm.runInContext(`
 
 (async () => {
     await vm.runInContext(`
-        fetchGoogleCSE = async () => [];
-        fetchDuckDuckGoScrape = async () => ['duck result'];
-        runtimeGoogleSearchKey = 'google-key';
-        runtimeGoogleSearchCx = 'cx';
-        fetchSearchSnippets('test product').then(result => {
-            if (result.provider !== 'DuckDuckGo Fallback') throw new Error('Expected DuckDuckGo fallback after empty Google');
-            if (result.snippets[0] !== 'duck result') throw new Error('Fallback snippets missing');
-            if (window.__lastSearchTrace.join('>') !== 'google>duckduckgo') throw new Error('Search trace order wrong');
-        })
-    `, context);
+        (async () => {
+            const calls = [];
+            const originalParser = DOMParser;
+            const originalFetch = fetch;
+            const originalEngine = executeKIEngine;
+            sessionStorage.setItem('op_google_key_session', 'legacy-key');
+            localStorage.setItem('op_google_cx', 'legacy-cx');
+            DOMParser = class {
+                parseFromString(html) {
+                    return { querySelectorAll: () => html === 'empty' ? [] : [{ textContent: html }] };
+                }
+            };
+            try {
+                fetch = async (url, options) => {
+                    calls.push(url);
+                    if (options.credentials !== 'omit') throw new Error('Proxy should not send credentials');
+                    return {
+                        ok: true,
+                        json: async () => ({ contents: 'empty' }),
+                        text: async () => ' duck result '
+                    };
+                };
+                const result = await fetchSearchSnippets('test product');
+                if (result.provider !== 'DuckDuckGo' || result.snippets[0] !== 'duck result') {
+                    throw new Error('Expected fallback after an empty primary response');
+                }
+                if (calls.length !== 2 || !calls[0].startsWith('https://api.allorigins.win/') ||
+                    !calls[1].startsWith('https://corsproxy.io/') || window.__lastSearchTrace.join('>') !== 'duckduckgo') {
+                    throw new Error('Unexpected search routing with legacy Google credentials');
+                }
 
-    await vm.runInContext(`
-        fetchGoogleCSE = async () => ['google result'];
-        fetchDuckDuckGoScrape = async () => { throw new Error('DuckDuckGo should not run when Google has results'); };
-        fetchSearchSnippets('test product').then(result => {
-            if (result.provider !== 'Google CSE') throw new Error('Expected Google CSE provider');
-            if (result.snippets[0] !== 'google result') throw new Error('Google snippets missing');
-            if (window.__lastSearchTrace.join('>') !== 'google') throw new Error('Google trace order wrong');
-        })
+                fetch = (url, { signal }) => {
+                    if (url.startsWith('https://api.allorigins.win/')) {
+                        return new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(new Error('aborted')), { once: true }));
+                    }
+                    return Promise.resolve({ ok: false });
+                };
+                if ((await fetchDuckDuckGoScrape('test timeout', 5)).length !== 0) {
+                    throw new Error('Timed-out and blocked proxies must return no evidence');
+                }
+
+                let lookupResult = '';
+                globalThis.openView = () => {};
+                globalThis.showLoading = () => {};
+                const originalRenderResults = renderSearchResults;
+                globalThis.renderFallbackUI = () => { lookupResult = 'miss'; };
+                renderSearchResults = products => { lookupResult = products[0]?.product_name; };
+                document.getElementById('searchInput').value = 'Testprodukt';
+                globalThis.fetchJsonWithTimeout = async url => ({ products: url.includes('openfoodfacts') ? [
+                    { code: '12345678', product_name: 'Testprodukt', ingredients_text: 'Wasser' }
+                ] : [] });
+                fetch = async () => { throw new Error('Database search must not call a web proxy'); };
+                await executeDatabaseSearch();
+                if (lookupResult !== 'Testprodukt') throw new Error('Database hit failed without Google');
+                globalThis.fetchJsonWithTimeout = async () => ({ products: [] });
+                await executeDatabaseSearch();
+                if (lookupResult !== 'miss') throw new Error('Database miss must offer the fallback UI');
+                renderSearchResults = originalRenderResults;
+
+                let shownNotice = '';
+                globalThis.openView = () => {};
+                globalThis.showLoading = () => {};
+                globalThis.renderFallbackUI = (_barcode, _name, _term, notice) => { shownNotice = notice; };
+                executeKIEngine = async () => { throw new Error('AI should not guess from the product name'); };
+                fetch = async () => ({ ok: false });
+                await triggerKIExtraktion('test-code', 'example product');
+                if (!shownNotice.includes('Keine verwertbaren Webtreffer')) throw new Error('Expected a visible no-evidence notice');
+            } finally {
+                DOMParser = originalParser;
+                fetch = originalFetch;
+                executeKIEngine = originalEngine;
+            }
+        })()
     `, context);
 
     await vm.runInContext(`

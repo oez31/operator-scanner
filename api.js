@@ -79,8 +79,6 @@ function cancelKIInputModal() {
 
 let runtimeGeminiKey = "";
 let runtimeDeepSeekKey = "";
-let runtimeGoogleSearchKey = "";
-let runtimeGoogleSearchCx = "";
 let runtimePin = "";
 let lastProviderError = null;
 
@@ -91,38 +89,23 @@ function shouldKeepKeyForSession() {
 function getSecretKey(provider) {
     if (provider === 'gemini') return runtimeGeminiKey || sessionStorage.getItem('op_gemini_key_session') || '';
     if (provider === 'deepseek') return runtimeDeepSeekKey || sessionStorage.getItem('op_deepseek_key_session') || '';
-    if (provider === 'google') return runtimeGoogleSearchKey || sessionStorage.getItem('op_google_key_session') || '';
     return '';
 }
 
-function getGoogleCx() {
-    return runtimeGoogleSearchCx || localStorage.getItem('op_google_cx') || '';
-}
-
 async function setSecretKey(provider, key) {
-    let sessionKey = provider === 'gemini' ? 'op_gemini_key_session' : 
-                     (provider === 'deepseek' ? 'op_deepseek_key_session' : 'op_google_key_session');
+    if (provider !== 'gemini' && provider !== 'deepseek') throw new Error('Unbekannter KI-Anbieter');
+    let sessionKey = `op_${provider}_key_session`;
     
     if (provider === 'gemini') runtimeGeminiKey = key;
-    else if (provider === 'deepseek') runtimeDeepSeekKey = key;
-    else runtimeGoogleSearchKey = key;
+    else runtimeDeepSeekKey = key;
     
     sessionStorage.removeItem(sessionKey);
     if (shouldKeepKeyForSession()) sessionStorage.setItem(sessionKey, key);
 
     // Wenn permanente Passphrase-Speicherung aktiv ist, verschlüsseln und speichern.
     if (localStorage.getItem('op_keys_are_encrypted') === '1' && runtimePin) {
-        let storageKey = provider === 'gemini' ? 'op_gemini_key_enc' : 
-                         (provider === 'deepseek' ? 'op_deepseek_key_enc' : 'op_google_key_enc');
+        let storageKey = `op_${provider}_key_enc`;
         localStorage.setItem(storageKey, await encryptWithPin(key, runtimePin));
-    }
-}
-
-async function setGoogleCx(cx) {
-    runtimeGoogleSearchCx = cx;
-    localStorage.setItem('op_google_cx', cx);
-    if (localStorage.getItem('op_keys_are_encrypted') === '1' && runtimePin) {
-        localStorage.setItem('op_google_cx_enc', await encryptWithPin(cx, runtimePin));
     }
 }
 
@@ -167,25 +150,6 @@ async function saveDeepSeekKey() {
     }
 }
 
-async function saveGoogleSearchKey() {
-    let key = document.getElementById('googleSearchApiKey').value.trim();
-    let cx = document.getElementById('googleSearchCx').value.trim();
-    try {
-        if(key) {
-            await setSecretKey('google', key);
-            document.getElementById('googleSearchApiKey').value = '';
-            document.getElementById('keyWarningGoogle').style.display = 'block';
-            setTimeout(() => { document.getElementById('keyWarningGoogle').style.display = 'none'; }, 4000);
-        }
-        if(cx) {
-            await setGoogleCx(cx);
-            document.getElementById('googleSearchCx').value = '';
-        }
-    } catch (err) {
-        showKeyStorageError(err);
-    }
-}
-
 function clearGeminiKey() {
     runtimeGeminiKey = '';
     sessionStorage.removeItem('op_gemini_key_session');
@@ -205,22 +169,21 @@ function clearDeepSeekKey() {
 }
 
 function clearGoogleSearchKey() {
-    runtimeGoogleSearchKey = '';
-    runtimeGoogleSearchCx = '';
     sessionStorage.removeItem('op_google_key_session');
     localStorage.removeItem('op_google_cx');
     localStorage.removeItem('op_google_key_enc');
     localStorage.removeItem('op_google_cx_enc');
-    document.getElementById('googleSearchApiKey').value = '';
-    document.getElementById('googleSearchCx').value = '';
+    document.getElementById('clearGoogleSearchKeyBtn').hidden = true;
 }
 
 function loadSettings() {
     clearLegacyStoredKeys();
+    document.getElementById('clearGoogleSearchKeyBtn').hidden = !(
+        sessionStorage.getItem('op_google_key_session') ||
+        ['op_google_cx', 'op_google_key_enc', 'op_google_cx_enc'].some(key => localStorage.getItem(key))
+    );
     document.getElementById('geminiApiKey').value = "";
     document.getElementById('deepseekApiKey').value = "";
-    document.getElementById('googleSearchApiKey').value = "";
-    document.getElementById('googleSearchCx').value = getGoogleCx();
     if (document.getElementById('sessionKeyToggle')) {
         document.getElementById('sessionKeyToggle').checked = localStorage.getItem('op_key_session_mode') === '1';
     }
@@ -530,6 +493,10 @@ async function triggerKIExtraktion(barcode, prefilledTerm = "") {
     openView('result');
     showLoading('Führe Websuche für Produktzutaten durch...');
     let webContext = await buildProductWebContext(name);
+    if (!webContext.snippets.length) {
+        renderFallbackUI(actualBarcode, name, name, 'Keine verwertbaren Webtreffer. Bitte das Zutatenetikett fotografieren oder die Zutaten manuell eingeben.');
+        return;
+    }
     
     showLoading('KI Pipeline gestartet. Analysiere Spezifikationen...');
     let searchContext = formatSearchContext(webContext);
@@ -569,6 +536,10 @@ Antworte AUSSCHLIESSLICH im JSON-Format: {"product_name": "Marke & Produktname"}
             
             showLoading(`Suche Inhaltsstoffe im Web für "${productName}"...`);
             let webContext = await buildProductWebContext(productName);
+            if (!webContext.snippets.length) {
+                renderFallbackUI(barcode, productName, productName, 'Keine verwertbaren Webtreffer. Bitte das Zutatenetikett fotografieren oder die Zutaten manuell eingeben.');
+                return;
+            }
             
             showLoading(`Analysiere Inhaltsstoffe für "${productName}"...`);
             let searchContext = formatSearchContext(webContext);
@@ -785,79 +756,35 @@ function analyzeSearchResult(index, category) {
     }
 }
 
-function fetchGoogleCSE(query) {
-    return new Promise((resolve) => {
-        let key = getSecretKey('google');
-        let cx = getGoogleCx();
-        if (!key || !cx) { resolve([]); return; }
-        
-        let callbackName = "googleSearchCallback_" + Math.floor(Math.random() * 1000000);
-        window[callbackName] = function(data) {
-            delete window[callbackName];
-            document.getElementById(scriptId)?.remove();
-            if (data && data.items) {
-                let snippets = data.items.map(item => `${item.title}: ${item.snippet}`);
-                resolve(snippets);
-            } else {
-                resolve([]);
-            }
-        };
-        
-        let scriptId = "googleSearchScript_" + Date.now();
-        let script = document.createElement('script');
-        script.id = scriptId;
-        script.src = `https://www.googleapis.com/customsearch/v1?key=${encodeURIComponent(key)}&cx=${encodeURIComponent(cx)}&q=${encodeURIComponent(query)}&callback=${callbackName}`;
-        script.onerror = function() {
-            delete window[callbackName];
-            script.remove();
-            resolve([]);
-        };
-        document.body.appendChild(script);
-    });
+function parseDuckDuckGoSnippets(html) {
+    if (typeof html !== 'string' || !html.trim()) return [];
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    return Array.from(doc.querySelectorAll('.result__snippet'), element => element.textContent.trim())
+        .filter(Boolean).slice(0, 8);
 }
 
-async function fetchDuckDuckGoScrape(query) {
-    let url = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
-    let proxyUrl = `https://api.allorigins.win/get?url=${encodeURIComponent(url)}`;
-    try {
-        let response = await fetch(proxyUrl);
-        if (!response.ok) throw new Error("Primary proxy failed");
-        let json = await response.json();
-        let html = json.contents;
-        if (!html) throw new Error("Empty contents from primary proxy");
-        
-        let parser = new DOMParser();
-        let doc = parser.parseFromString(html, "text/html");
-        let results = doc.querySelectorAll('.result__snippet');
-        let snippets = [];
-        results.forEach(el => {
-            let text = el.textContent.trim();
-            if (text) snippets.push(text);
-        });
-        return snippets.slice(0, 8);
-    } catch (e) {
-        console.warn("Primary proxy failed, trying fallback...", e);
-        let fallbackProxyUrl = `https://corsproxy.io/?${encodeURIComponent(url)}`;
+async function fetchDuckDuckGoScrape(query, timeoutMs = 5000) {
+    const target = encodeURIComponent(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`);
+    const proxies = [
+        { url: `https://api.allorigins.win/get?url=${target}`, read: async response => (await response.json()).contents },
+        { url: `https://corsproxy.io/?${target}`, read: response => response.text() }
+    ];
+
+    for (const proxy of proxies) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), timeoutMs);
         try {
-            let response = await fetch(fallbackProxyUrl);
-            if (!response.ok) return [];
-            let html = await response.text();
-            if (!html) return [];
-            
-            let parser = new DOMParser();
-            let doc = parser.parseFromString(html, "text/html");
-            let results = doc.querySelectorAll('.result__snippet');
-            let snippets = [];
-            results.forEach(el => {
-                let text = el.textContent.trim();
-                if (text) snippets.push(text);
-            });
-            return snippets.slice(0, 8);
-        } catch (err) {
-            console.error("Fallback proxy failed as well:", err);
-            return [];
+            const response = await fetch(proxy.url, { signal: controller.signal, credentials: 'omit' });
+            if (!response.ok) continue;
+            const snippets = parseDuckDuckGoSnippets(await proxy.read(response));
+            if (snippets.length) return snippets;
+        } catch {
+            // HTTP, parse and timeout failures leave this proxy without usable results.
+        } finally {
+            clearTimeout(timer);
         }
     }
+    return [];
 }
 
 async function fetchWebSearchSnippets(productName) {
@@ -869,7 +796,7 @@ function formatSearchContext(webContext) {
     if (webContext?.snippets?.length) {
         return `Websuch-Ergebnisse (${webContext.provider}):\n${webContext.snippets.join("\n\n")}`;
     }
-    return "Keine verwertbaren Websuch-Ergebnisse gefunden. Nutze internes Wissen nur als unsichere Fallback-Quelle und kennzeichne fehlende Angaben indirekt durch konservative Formulierung.";
+    return "Keine verwertbaren Websuch-Ergebnisse. Verwende nur die auf dem Etikett sichtbaren Angaben; ergänze nichts aus internem Wissen.";
 }
 
 async function buildProductWebContext(productName) {
@@ -883,21 +810,8 @@ async function buildProductWebContext(productName) {
 }
 
 async function fetchSearchSnippets(query) {
-    let key = getSecretKey('google');
-    let cx = getGoogleCx();
-    let trace = [];
-    if (key && cx) {
-        trace.push('google');
-        let googleSnippets = await fetchGoogleCSE(query);
-        if (googleSnippets.length) {
-            window.__lastSearchTrace = trace;
-            return { provider: 'Google CSE', snippets: googleSnippets };
-        }
-    }
-    trace.push('duckduckgo');
-    let duckSnippets = await fetchDuckDuckGoScrape(query);
-    window.__lastSearchTrace = trace;
-    return { provider: key && cx ? 'DuckDuckGo Fallback' : 'DuckDuckGo', snippets: duckSnippets };
+    window.__lastSearchTrace = ['duckduckgo'];
+    return { provider: 'DuckDuckGo', snippets: await fetchDuckDuckGoScrape(query) };
 }
 
 async function generateWebAlternatives(barcode) {
